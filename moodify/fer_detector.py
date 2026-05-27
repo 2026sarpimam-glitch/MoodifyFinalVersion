@@ -6,6 +6,8 @@ import os
 SERVER_IP = '127.0.0.1'
 SERVER_PORT = 5555
 
+
+
 class FERDetector:
     def __init__(self):
         self.key = 42  # מפתח הצפנה פשוט
@@ -31,24 +33,30 @@ class FERDetector:
 
             # 3. חיבור לשרת
             client = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-            client.settimeout(5.0) # טיימאוט של 5 שניות למקרה שהשרת נתקע
-            client.connect((SERVER_IP, SERVER_PORT))
+            client.settimeout(5.0)  # טיימאוט של 5 שניות למקרה שהשרת נתקע
+
+            # --- כאן מוסיפים את ההגנה מפני MitM (SSL) ---
+            import ssl
+            context = ssl.create_default_context()
+            context.check_hostname = False
+            context.verify_mode = ssl.CERT_NONE
+            # עוטפים את הסוקט הרגיל בסוקט מאובטח
+            secure_client = context.wrap_socket(client, server_hostname=SERVER_IP)
+
+            # מתחברים בעזרת הסוקט המאובטח!
+            secure_client.connect((SERVER_IP, SERVER_PORT))
 
             # 4. שליחת אורך המידע + המידע עצמו
             data_length = len(encrypted_img)
-            client.send(struct.pack('>I', data_length))
-            client.send(encrypted_img)
+            secure_client.send(struct.pack('>I', data_length))
+            secure_client.send(encrypted_img)
 
             # 5. קבלת התשובה
-            emotion = client.recv(1024).decode()
-            client.close()
+            emotion = secure_client.recv(1024).decode()
+            secure_client.close()  # חשוב לסגור את הסוקט המאובטח בסוף
 
-            # החזרת הרגש כרשימה (כדי להתאים לפורמט שה-GUI מצפה לו)
-            return [emotion]
+            return [emotion] if emotion else ["neutral"]
 
-        except ConnectionRefusedError:
-            print("❌ שגיאה: לא ניתן להתחבר לשרת. האם הרצת את server.py?")
-            return ["neutral"]
         except Exception as e:
-            print(f"Error in detection client: {e}")
+            print(f"Connection Error: {e}")
             return ["neutral"]

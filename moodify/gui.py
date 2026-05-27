@@ -6,7 +6,8 @@ import random
 from PIL import Image, ImageOps
 import encryption_utils
 from auth_manager import AuthManager
-
+from external_api import get_daily_quote  # הייבוא של הקוד החדש שכתבת
+from external_api import get_daily_quote
 ctk.set_appearance_mode("Light")
 
 # --- פלטת צבעים מעוצבת ---
@@ -33,30 +34,64 @@ EMOTION_LABELS = {
 class MoodChartPopup(ctk.CTkToplevel):
     def __init__(self, parent, results):
         super().__init__(parent)
-        self.title("Analysis Results")
-        self.geometry("400x450")
+        self.geometry("500x600")
+        self.title("Analysis Summary")
+        self.configure(fg_color="#FFCCBC")  # צבע הרקע הכתום שלך
         self.attributes("-topmost", True)
-        self.configure(fg_color=COLOR_PINK_SOFT)
+        self.focus_force()
 
-        ctk.CTkLabel(self, text="New Memories Sorted! ✨", font=("Segoe UI", 24, "bold"), text_color="white").pack(
-            pady=(40, 20))
+        # --- כותרת ראשית ---
+        ctk.CTkLabel(self, text="📊 Your Emotions Summary",
+                     font=("Segoe UI", 22, "bold"),
+                     text_color="#3E2723").pack(pady=20)
 
-        res_frame = ctk.CTkFrame(self, fg_color="transparent")
-        res_frame.pack(pady=10, padx=20)
+        # --- הצגת הרגשות המזוהים (החלק שחזר!) ---
+        if not results:
+            ctk.CTkLabel(self, text="No images analyzed.", font=("Segoe UI", 14), text_color="#3E2723").pack()
+        else:
+            # חישוב הנתונים
+            counts = {emo: results.count(emo) for emo in set(results)}
+            total = len(results)
 
-        counts = {}
-        for r in results:
-            counts[r] = counts.get(r, 0) + 1
+            for emo, count in counts.items():
+                percent = (count / total) * 100
+                # שימוש בשמות הרגשות עם האימוג'ים מהמילון שלך
+                display_name = EMOTION_LABELS.get(emo, emo)
 
-        for emotion, count in counts.items():
-            display_name = EMOTION_LABELS.get(emotion, emotion)
-            ctk.CTkLabel(res_frame, text=f"{display_name}: {count} photos", font=("Segoe UI", 17, "bold"),
-                         text_color="white").pack(pady=5)
+                text = f"{display_name}: {count} photos ({percent:.1f}%)"
+                ctk.CTkLabel(self, text=text, font=("Segoe UI", 15, "bold"), text_color="#3E2723").pack(pady=5)
 
-        ctk.CTkButton(self, text="Sweet!", command=self.destroy, fg_color=COLOR_TEXT_DARK,
-                      hover_color=COLOR_NAVY_ACCENT, text_color="white", font=("Segoe UI", 14, "bold"), width=160,
-                      height=50, corner_radius=25).pack(pady=(40, 20))
+                # פס התקדמות ורוד כמו בעיצוב שלך
+                progress = ctk.CTkProgressBar(self, width=300, height=15,
+                                              progress_color="#F48FB1", fg_color="white")
+                progress.set(count / total)
+                progress.pack(pady=2)
 
+        # קו מפריד עיצובי
+        ctk.CTkFrame(self, height=2, width=400, fg_color="#F48FB1").pack(pady=20)
+
+        # --- אזור הציטוט (בינתיים נרשום טעינה) ---
+        self.quote_label = ctk.CTkLabel(self, text="Fetching your daily inspiration...",
+                                        font=("Segoe UI", 13, "italic"),
+                                        text_color="#5D4037", wraplength=400)
+        self.quote_label.pack(pady=10)
+
+        # כפתור סגירה
+        ctk.CTkButton(self, text="Close", command=self.destroy,
+                      fg_color="#5D4037", hover_color="#3E2723").pack(pady=20)
+
+        # כאן הקסם: הפקודה הזו אומרת למחשב "תפתח את החלון ורק עוד חצי שנייה תביא את הציטוט"
+        self.after(500, self.load_quote_safe)
+
+    def load_quote_safe(self):
+        """פונקציה שמביאה את הציטוט בלי לתקוע את החלון"""
+        try:
+            from external_api import get_daily_quote
+            quote = get_daily_quote()
+            self.quote_label.configure(text=f"🌟 Inspiration 🌟\n\n{quote}")
+        except:
+            # אם אין אינטרנט או יש שגיאה, פשוט נרשום משפט נחמד במקום שהחלון יתקע
+            self.quote_label.configure(text="Keep smiling and have a wonderful day!")
 
 class MoodifyBook(ctk.CTk):
     def __init__(self):
@@ -243,6 +278,9 @@ class MoodifyBook(ctk.CTk):
 
     def _process(self, files, popup):
         from fer_detector import FERDetector
+        import encryption_utils
+        from PIL import Image
+
         det = FERDetector()
         results = []
         for f in files:
@@ -256,7 +294,8 @@ class MoodifyBook(ctk.CTk):
                 print(f"Error processing {f}: {e}")
                 results.append("neutral")
 
-        popup.destroy()
+        # --- התיקון לקריסת הממשק (מבוצע ב-Thread הראשי) ---
+        self.after(0, popup.destroy)
         self.after(0, lambda: self.finish_processing(results))
 
     def finish_processing(self, results):
